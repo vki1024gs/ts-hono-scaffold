@@ -6,10 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { runPnpmSync } from './lib/pnpm.mjs';
 import { projectConfig } from './lib/config.mjs';
-import { ensureLogDirectory } from './lib/logging.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { scope, rootPackage, env, dataDir, buildInfoFile } = projectConfig(root);
-await ensureLogDirectory(dataDir);
+const { scope, rootPackage, env, buildInfoFile } = projectConfig(root);
 runPnpmSync(['version:check'], { cwd: root, stdio: 'inherit' });
 runPnpmSync(['--filter', scope + '/frontend', 'build'], {
   cwd: root,

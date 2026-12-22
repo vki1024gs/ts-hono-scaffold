@@ -308,3 +308,18 @@ test('reading and dry-run on a never-started checkout create no runtime director
     assert.equal((await readLogs(root)).events.length, 0);
     assert.deepEqual(await readdir(root), []);
   }));
+
+test('diagnostic reasons are allowlisted independently of raw errors', () => {
+  for (const reasonCode of ['EACCES', 'private-value']) {
+    const event = eventRecord(identity, 'warn', 'http.failed', {
+      code: 'INVALID_REQUEST',
+      reasonCode,
+      error: new Error('private-value'),
+    });
+    assert.equal(
+      event.reasonCode,
+      reasonCode === 'EACCES' ? reasonCode : undefined,
+    );
+    assert.doesNotMatch(JSON.stringify(event), /private-value/);
+  }
+});

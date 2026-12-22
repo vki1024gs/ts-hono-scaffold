@@ -1,6 +1,11 @@
 import { Component, lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { Link, Route, Switch, useLocation } from 'wouter';
+import { FailureNotice } from './FailureNotice';
+import { reportFailure } from './diagnostics';
+import type { FailureReport } from './diagnostics';
+export const appTitle =
+  import.meta.env.VITE_APP_TITLE?.trim() || document.title;
 const routes = [
   {
     path: '/',
@@ -14,17 +19,17 @@ const routes = [
 ];
 export class PageBoundary extends Component<
   { children: ReactNode },
-  { failed: boolean }
+  { failure?: FailureReport }
 > {
-  state = { failed: false };
+  state: { failure?: FailureReport } = {};
   static getDerivedStateFromError() {
-    return { failed: true };
+    return { failure: reportFailure('render', undefined) };
   }
   render() {
-    return this.state.failed ? (
-      <section role="alert">
+    return this.state.failure ? (
+      <section>
         <h1>This page could not load</h1>
-        <p>Try reloading the page.</p>
+        <FailureNotice report={this.state.failure} />
         <button onClick={() => window.location.reload()}>Reload</button>
         <p>
           <Link href="/">Return home</Link>
@@ -43,7 +48,7 @@ export function App() {
         Skip to content
       </a>
       <header>
-        <strong>{import.meta.env.VITE_APP_TITLE || 'my-project'}</strong>
+        <strong>{appTitle}</strong>
         <nav aria-label="Main navigation">
           {routes.map((route) => (
             <Link

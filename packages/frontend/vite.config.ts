@@ -1,3 +1,4 @@
+import { defaultApiPort, defaultWebPort } from '../../scripts/lib/ports.mjs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 const proxy = Object.fromEntries(
@@ -10,7 +11,7 @@ const proxy = Object.fromEntries(
           ? '127.0.0.1'
           : process.env.HOST || '127.0.0.1') +
         ':' +
-        (process.env.PORT || '18080'),
+        (process.env.PORT || defaultApiPort),
       changeOrigin: true,
     },
   ]),
@@ -19,13 +20,13 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: process.env.WEB_HOST || '127.0.0.1',
-    port: Number(process.env.VITE_PORT || 2711),
+    port: Number(process.env.VITE_PORT || defaultWebPort),
     strictPort: true,
     proxy,
   },
   preview: {
     host: process.env.WEB_HOST || '127.0.0.1',
-    port: Number(process.env.VITE_PORT || 2711),
+    port: Number(process.env.VITE_PORT || defaultWebPort),
     strictPort: true,
     proxy,
   },

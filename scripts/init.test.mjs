@@ -330,3 +330,61 @@ test('transaction rolls back already-renamed files after a later commit failure'
     rmSync(target, { recursive: true, force: true });
   }
 });
+
+test('swapping ports leaves business files and dependency pins intact', () => {
+  const target = copyTemplate();
+  try {
+    const init = (...extra) =>
+      spawnSync(
+        process.execPath,
+        [
+          'scripts/init.mjs',
+          '--allow-occupied-ports',
+          '--non-interactive',
+          ...extra,
+        ],
+        { cwd: target, encoding: 'utf8' },
+      );
+    const first = init(
+      '--name',
+      'demo',
+      '--scope',
+      '@demo',
+      '--backend-port',
+      '18021',
+      '--frontend-port',
+      '18022',
+    );
+    assert.equal(first.status, 0, first.stderr);
+    const file = path.join(target, 'packages/core/src/custom.ts');
+    const data = 'export const example = [18021, 18022];\n';
+    writeFileSync(file, data);
+    const before = readFileSync(path.join(target, 'pnpm-lock.yaml'), 'utf8');
+    const swap = init(
+      '--reconfigure',
+      '--backend-port',
+      '18022',
+      '--frontend-port',
+      '18021',
+    );
+    assert.equal(swap.status, 0, swap.stderr);
+    assert.equal(readFileSync(file, 'utf8'), data);
+    assert.equal(
+      readFileSync(path.join(target, 'pnpm-lock.yaml'), 'utf8'),
+      before,
+    );
+    const defaults = readFileSync(
+      path.join(target, 'scripts/lib/ports.mjs'),
+      'utf8',
+    );
+    assert.match(defaults, /defaultApiPort = 18022;/);
+    assert.match(defaults, /defaultWebPort = 18021;/);
+    for (const entry of ['.env', '.env.example']) {
+      const env = readFileSync(path.join(target, entry), 'utf8');
+      assert.match(env, /^PORT=18022$/m);
+      assert.match(env, /^VITE_PORT=18021$/m);
+    }
+  } finally {
+    rmSync(target, { recursive: true, force: true });
+  }
+});

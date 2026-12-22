@@ -53,3 +53,38 @@ test('malformed success body is rejected by the shared response schema', async (
   );
   await expect(createApi().items.list()).rejects.toThrow();
 });
+
+test('bad JSON and upstream HTTP failures retain the header request ID', async () => {
+  for (const [status, code] of [
+    [200, 'INVALID_RESPONSE'],
+    [502, 'HTTP_ERROR'],
+  ] as const) {
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response('<html>private-value</html>', {
+          status,
+          headers: {
+            'X-Request-Id': 'trace-42',
+            'Content-Type': 'application/json',
+          },
+        }),
+    );
+    await expect(createApi().items.list()).rejects.toMatchObject({
+      status,
+      code,
+      requestId: 'trace-42',
+    });
+  }
+});
+
+test('network failures never expose the browser exception', async () => {
+  vi.stubGlobal('fetch', async () => {
+    throw new TypeError('private-value');
+  });
+  await expect(createApi().items.list()).rejects.toMatchObject({
+    status: 0,
+    code: 'NETWORK_ERROR',
+    message: 'No response received',
+  });
+});

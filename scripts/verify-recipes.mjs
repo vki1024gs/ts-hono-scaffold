@@ -10,7 +10,11 @@ import {
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { copyProject, finalizeVerificationCopy } from './lib/generated.mjs';
+import {
+  verificationEnvironment,
+  copyProject,
+  finalizeVerificationCopy,
+} from './lib/generated.mjs';
 import { runPnpmSync } from './lib/pnpm.mjs';
 import { projectConfig } from './lib/config.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -57,12 +61,13 @@ for (const recipe of recipes) {
         '@recipe-check',
         '--allow-occupied-ports',
       ],
-      { cwd: project, stdio: 'inherit' },
+      { cwd: project, env: verificationEnvironment(), stdio: 'inherit' },
     );
     appendFileSync(path.join(project, '.env'), '\nAPP_DATA_DIR=.runtime\n');
     stage = 'install locked dependencies';
     runPnpmSync(['install', '--frozen-lockfile'], {
       cwd: project,
+      env: verificationEnvironment(),
       stdio: 'inherit',
     });
     if (recipe === 'ui' || recipe === 'query') {
@@ -86,7 +91,7 @@ for (const recipe of recipes) {
           '--registry',
           'https://registry.npmjs.org',
         ],
-        { cwd: project, stdio: 'inherit' },
+        { cwd: project, env: verificationEnvironment(), stdio: 'inherit' },
       );
       copy('ItemsPage.tsx', 'packages/frontend/src/pages/HomePage.tsx');
       copy(
@@ -122,12 +127,27 @@ for (const recipe of recipes) {
         "const routes = [{path:'/chat',label:'Chat',component:lazy(()=>import('./pages/ChatPage').then(module=>({default:module.ChatPage})))},",
       );
     }
-    execFileSync('git', ['add', '.'], { cwd: project, stdio: 'ignore' });
+    stage = 'format assembled recipe';
+    runPnpmSync(['exec', 'prettier', '--write', 'packages'], {
+      cwd: project,
+      env: verificationEnvironment(),
+      stdio: 'pipe',
+    });
+    execFileSync('git', ['add', '.'], {
+      cwd: project,
+      env: verificationEnvironment(),
+      stdio: 'ignore',
+    });
     stage = `verify ${recipe} recipe`;
-    runPnpmSync(['verify'], { cwd: project, stdio: 'inherit' });
+    runPnpmSync(['verify'], {
+      cwd: project,
+      env: verificationEnvironment(),
+      stdio: 'inherit',
+    });
     stage = `verify ${recipe} frozen reinstall`;
     runPnpmSync(['install', '--frozen-lockfile', '--offline'], {
       cwd: project,
+      env: verificationEnvironment(),
       stdio: 'inherit',
     });
     const assets = path.join(project, 'packages/frontend/dist/assets');

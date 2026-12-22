@@ -3,6 +3,7 @@ import { createApp } from '../src/app';
 import { Health } from '../src/health';
 import { createMemoryItems } from '@proj/db';
 import { createMemorySettingsRepository } from '@proj/db';
+// prettier-ignore
 import { contract, initClient, StatusResponse, z } from '@proj/api';
 import type { JsonObject } from '@proj/core';
 const entries: {
@@ -259,4 +260,29 @@ test('internal syntax and schema errors remain server failures', async () => {
     expect(body.requestId).toBe(response.headers.get('X-Request-Id'));
     expect(JSON.stringify(body)).not.toContain('private-detail');
   }
+});
+
+test('one failed request produces one searchable, redacted failure event', async () => {
+  const repository = createMemoryItems();
+  repository.list = async () => {
+    throw Object.assign(new Error('private-value'), { code: 'EACCES' });
+  };
+  const { app } = createApp({ repository, logger });
+  const response = await app.request('/api/items?search=private-value');
+  const body = await response.json();
+  const events = entries.filter(
+    (entry) => entry.fields?.requestId === body.requestId,
+  );
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({
+    event: 'http.failed',
+    fields: {
+      statusCode: 500,
+      route: '/api/items',
+      reasonCode: 'EACCES',
+      outcome: 'failed',
+    },
+  });
+  expect(body.reasonCode).toBe('EACCES');
+  expect(JSON.stringify([body, events])).not.toContain('private-value');
 });

@@ -1,3 +1,4 @@
+// prettier-ignore
 import { chatContract, ChatEvent } from '@proj/api';
 import type { ChatEventValue } from '@proj/api';
 export async function readEvents(

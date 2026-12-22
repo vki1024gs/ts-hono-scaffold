@@ -44,6 +44,9 @@ assert.equal(
 const missing = await get('/api/missing');
 assert.equal(missing.status, 404);
 assert.ok(missing.headers.get('Content-Type').includes('application/json'));
+const requestId = missing.headers.get('X-Request-Id');
+assert.ok(requestId);
+assert.equal((await missing.json()).requestId, requestId);
 const page = await get('/unknown-page');
 assert.equal(page.status, 200);
 assert.ok(page.headers.get('Content-Type').includes('text/html'));
@@ -76,6 +79,16 @@ const stopStart = performance.now();
 command(['scripts/app.mjs', 'stop']);
 assert.ok(performance.now() - stopStart < 7500);
 assert.equal(existsSync(stateFile), false);
+// The supervisor flushes the log queue during shutdown.
+const logQuery = JSON.parse(
+  command(['scripts/app.mjs', 'logs', '--request-id', requestId, '--json']),
+);
+assert.equal(logQuery.events.length, 1);
+const [failure] = logQuery.events;
+assert.equal(failure.requestId, requestId);
+assert.equal(failure.event, 'http.failed');
+assert.equal(failure.statusCode, 404);
+assert.equal(failure.error.code, 'NOT_FOUND');
 const status = spawnSync(
   process.execPath,
   ['scripts/app.mjs', 'status', '--json'],

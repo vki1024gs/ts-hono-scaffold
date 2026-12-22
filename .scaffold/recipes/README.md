@@ -1,4 +1,4 @@
-# Independent integration recipes (0.3.1)
+# Independent integration recipes (0.4.0)
 
 These maintainer-owned source examples are relocated to `docs/scaffold/recipes` during first initialization, preserving a reference snapshot that matches the adopted scaffold version. They are not enabled automatically and are not application rules. There is one base application, no presets and no capability installer. Each recipe owns only its listed files. Initialization replaces the template package scope; package installation requires network access, and an adopted recipe must be verified with its resulting lockfile committed.
 

@@ -1,8 +1,8 @@
 # TypeScript / Hono scaffold
 
-A contract-first local application scaffold: Hono, React/Vite and pnpm workspaces. The default application is a complete memory-backed CRUD example with a typed client, accessible controls, error recovery, health diagnostics and bounded structured logs. Application release version is **0.3.1**; the root package manifest is its source of truth.
+A contract-first local application scaffold: Hono, React/Vite and pnpm workspaces. The default application is a complete memory-backed CRUD example with a typed client, accessible controls, error recovery, health diagnostics and bounded structured logs. Application release version is **0.4.0**; the root package manifest is its source of truth.
 
-## 中文快速开始（0.3.1）
+## 中文快速开始（0.4.0）
 
 这是一个用于本地 WebUI/API 应用的 TypeScript 全栈脚手架。默认提供可运行的增删改查页面、类型化 API、健康诊断和结构化日志；数据保存在内存中，**重启后清空**。
 
@@ -68,7 +68,7 @@ pnpm dev
 - **清理日志**：先执行 `node scripts/app.mjs logs-clean --dry-run` 预览，再按需使用 `--apply`。不会删除正在写入的日志。
 - **需要数据库、登录或复杂 UI**：默认没有持久化或正式认证；按自己的业务接入。模板维护目录中的独立 UI、Query、stream 示例位于 `.scaffold/recipes`；初始化后，对应版本的参考快照位于 `docs/scaffold/`。
 
-0.3.1 在既有契约、CRUD、健康、日志和配置迁移基础上，补齐跨平台换行与格式门禁、真正的生产构建产物，以及不依赖 `node_modules` 或开发依赖的运行验证。详细运维说明见 [OPERATIONS.md](docs/OPERATIONS.md)。
+0.4.0 改进了新项目的错误追踪、端口重配和独立验证。页面错误可以展开并复制，失败的写入不会自动重放。用请求编号查日志的步骤见[故障排查](docs/OPERATIONS.md)。
 
 ## Create a project
 
@@ -81,7 +81,7 @@ pnpm verify
 pnpm app:start
 ```
 
-Initialization has `--dry-run`, input validation and rollback. Repeating it requires `--reconfigure`; reconfiguration changes supported settings without changing project identity or its original scaffoldVersion. Existing `.env` values are preserved except explicitly reconfigured ports. Never initialize this maintainer checkout as a user application. Generated project validation starts as **pending**, not inherited from template results.
+Initialization has `--dry-run`, input validation and rollback. Repeating it requires `--reconfigure`; reconfiguration changes supported settings without changing project identity or its original scaffoldVersion. Reconfiguration updates the port entries in `.env`, `.env.example`, generated agent defaults and `scripts/lib/ports.mjs`. It also updates the project marker and package description. Business code, documentation and dependency pins are outside the reconfiguration scope. Never initialize this maintainer checkout as a user application. Generated project validation starts as **pending**, not inherited from template results.
 
 Cold start transforms the clone in place; it does not create a second project. Before initialization, reusable scaffold guides and recipes have one source under `.scaffold/`; `docs/scaffold/` must not contain a second copy. The first successful initialization moves that guide tree to `docs/scaffold/`, moves the maintainer rules to inactive `.scaffold/SCAFFOLD_MAINTAINER.md`, writes application-only rules at root `AGENTS.md`, and removes maintainer-only planning and verification artifacts. The completion output points the initializing agent to the relocated reference without making it an active rule source. Later scaffold pulls are source merges, not a supported automatic upgrade path.
 
@@ -108,6 +108,12 @@ pnpm doctor
 A successful build does not prove that a running app is current. Start, status and smoke verify the instance, API contract, build identity, WebUI HTML marker and a referenced JavaScript resource. HTTP requests have a 2s limit including body reads; status/smoke have a 5s probe budget and startup readiness has a 15s budget after build. The build identity includes a source digest, so uncommitted changes are distinguishable. Smoke is not a browser interaction test.
 
 Status/smoke exit codes: 0 fully healthy, 1 unavailable/stopped/identity mismatch, 2 degraded but serving, 3 invalid configuration/state/arguments. For machine-readable output use the Node command directly (pnpm may prepend its own command banner). `doctor` verifies local prerequisites/configuration; it does not certify runtime health.
+
+## Investigate a failed action
+
+Open **Diagnostic details** on the sample page. The copy button exports the operation, time, route template, available status and codes, and request ID. Recent errors stay in component memory for up to five failures. If the result of a write is uncertain, refresh the list before deciding whether to submit again.
+
+For a managed service, run the displayed `pnpm app:logs --request-id REQUEST_ID` command from the same application directory and data root. In foreground mode check the service terminal. A failed connection may have no server ID.
 
 ## Health and logging
 
@@ -152,8 +158,8 @@ Change the API contract first, then server/client/tests together. Components use
 ```sh
 pnpm verify
 pnpm verify:generated
-pnpm version:set 0.3.1
+pnpm version:set 0.4.0
 pnpm verify:push
 ```
 
-Verify includes Prettier checking, real ESLint/React Hooks/import rules, types, offline deterministic tests, build, a dependency-free production-runtime projection and repository policy. Generated verification does a frozen install, verify, isolated-port managed start/smoke/stop and foreground shutdown. Failed generated-project and recipe checks report their exact stage and remove temporary copies by default. Maintainers diagnosing a reproducible failure may run the check once with `SCAFFOLD_KEEP_FAILED_VERIFY=1`; successful checks are always cleaned, and this switch is not application configuration. `verify:push` additionally requires a clean Git worktree before and after those checks, so it is run only after the intended release commit is created. CI runs the same functional gates on Windows, Linux and macOS; configured CI is not proof that remote runs passed. Local evidence belongs in PROJECT_STATUS.md. Never apply scaffold changes over an existing application's user data or business code automatically.
+Verify includes Prettier checking, real ESLint/React Hooks/import rules, types, offline deterministic tests, build, a dependency-free production-runtime projection and repository policy. In a template checkout, generated verification initializes a fresh copy and exercises the sample CRUD routes. In an initialized application it preserves project identity and runs the application checks without requiring the example endpoints. Both paths use a frozen install, verify, isolated-port managed start/smoke/stop and foreground shutdown. Failed generated-project and recipe checks report their exact stage and remove temporary copies by default. Maintainers diagnosing a reproducible failure may run the check once with `SCAFFOLD_KEEP_FAILED_VERIFY=1`; successful checks are always cleaned, and this switch is not application configuration. `verify:push` additionally requires a clean Git worktree before and after those checks, so it is run only after the intended release commit is created. CI runs the same functional gates on Windows, Linux and macOS; configured CI is not proof that remote runs passed. Local evidence belongs in PROJECT_STATUS.md. Never apply scaffold changes over an existing application's user data or business code automatically.

@@ -42,6 +42,19 @@ const codes = new Set([
   'LOG_UNSAFE_PATH',
   'LOG_QUEUE_FULL',
 ]);
+const diagnosticReasons = new Set([
+  'EACCES',
+  'EPERM',
+  'EBUSY',
+  'ENOSPC',
+  'ENOENT',
+  'EIO',
+  'ETIMEDOUT',
+  'ECONNREFUSED',
+  'INVALID_INPUT',
+  'MALFORMED_JSON',
+  'RESPONSE_SCHEMA',
+]);
 const safeId = (v) =>
   typeof v === 'string' && /^[a-zA-Z0-9._:@-]{1,100}$/.test(v) ? v : 'unknown';
 export function eventRecord(identity, level, event, fields = {}) {
@@ -117,6 +130,8 @@ export function eventRecord(identity, level, event, fields = {}) {
     record.checkName = fields.checkName;
   if (['stdout', 'stderr'].includes(fields.stream))
     record.stream = fields.stream;
+  if (diagnosticReasons.has(fields.reasonCode))
+    record.reasonCode = fields.reasonCode;
   if (fields.error || fields.code) {
     const code = fields.code || fields.error?.code;
     record.error = {

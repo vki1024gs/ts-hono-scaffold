@@ -2,11 +2,29 @@ import { initContract } from '@ts-rest/core';
 import { z } from 'zod';
 import { ProbeResponse, StatusResponse } from './health';
 const c = initContract();
+export const SystemReason = z.enum([
+  'EACCES',
+  'EPERM',
+  'EBUSY',
+  'ENOSPC',
+  'ENOENT',
+  'EIO',
+  'ETIMEDOUT',
+  'ECONNREFUSED',
+]);
+export const FailureReason = z.enum([
+  ...SystemReason.options,
+  'INVALID_INPUT',
+  'MALFORMED_JSON',
+  'RESPONSE_SCHEMA',
+]);
+export type FailureReason = z.infer<typeof FailureReason>;
 export const ErrorResponse = z.object({
   error: z.string(),
   message: z.string(),
   timestamp: z.string().datetime(),
   requestId: z.string(),
+  reasonCode: FailureReason.optional(),
 });
 const errors = {
   400: ErrorResponse,

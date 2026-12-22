@@ -1,15 +1,16 @@
 // Initialization replaces the package scope before dependencies exist.
 // prettier-ignore
-import { contract, initClient, tsRestFetchApi, ErrorResponse } from '@proj/api';
+import { contract, initClient, ErrorResponse, z } from '@proj/api';
 // Keep generated scopes formatting-stable.
 // prettier-ignore
-import type { ApiFetcherArgs, ClientInferRequest } from '@proj/api';
+import type { ApiFetcherArgs, ClientInferRequest, FailureReason } from '@proj/api';
 export class ApiError extends Error {
   constructor(
     public status: number,
     public code: string,
     message: string,
     public requestId?: string,
+    public reasonCode?: FailureReason,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -21,29 +22,63 @@ export function createApi(baseUrl = '', timeoutMs = 15000) {
     validateResponse: true,
     throwOnUnknownStatus: true,
     api: async (args: ApiFetcherArgs) => {
-      const controller = new AbortController();
       const parent = args.fetchOptions?.signal;
-      const abort = () => controller.abort(parent?.reason);
-      if (parent?.aborted) abort();
-      else parent?.addEventListener('abort', abort, { once: true });
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, timeoutMs);
+      const deadline = AbortSignal.timeout(timeoutMs);
+      const signal = parent ? AbortSignal.any([parent, deadline]) : deadline;
+      let response: Response | undefined;
+      let requestId: string | undefined;
       try {
-        return await tsRestFetchApi({
-          ...args,
-          fetchOptions: { ...args.fetchOptions, signal: controller.signal },
+        signal.throwIfAborted();
+        response = await fetch(args.path, {
+          ...args.fetchOptions,
+          method: args.method,
+          headers: args.headers,
+          body: args.body,
+          signal,
         });
+        const { status, headers } = response;
+        requestId = headers.get('X-Request-Id') ?? undefined;
+        const schema = args.route.responses[status];
+        // This client handles typed JSON. Streaming routes have their own adapter.
+        if (!(schema instanceof z.ZodType)) {
+          void response.body?.cancel().catch(() => {});
+          throw new ApiError(
+            status,
+            'HTTP_ERROR',
+            'Unexpected HTTP status',
+            requestId,
+          );
+        }
+        const parsed = schema.safeParse(await response.json());
+        if (!parsed.success)
+          throw new ApiError(
+            status,
+            'INVALID_RESPONSE',
+            'Response schema mismatch',
+            requestId,
+          );
+        return { status, headers, body: parsed.data };
       } catch (error) {
-        if (timedOut) throw new ApiError(0, 'TIMEOUT', 'Request timed out');
-        if (parent?.aborted)
-          throw new ApiError(0, 'CANCELLED', 'Request cancelled');
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        parent?.removeEventListener('abort', abort);
+        const status = response?.status ?? 0;
+        if (signal.aborted) {
+          if (parent?.aborted && signal.reason === parent.reason)
+            throw new ApiError(
+              status,
+              'CANCELLED',
+              'Request cancelled',
+              requestId,
+            );
+          throw new ApiError(status, 'TIMEOUT', 'Request timed out', requestId);
+        }
+        if (error instanceof ApiError) throw error;
+        if (response)
+          throw new ApiError(
+            status,
+            'INVALID_RESPONSE',
+            'Unreadable response',
+            requestId,
+          );
+        throw new ApiError(0, 'NETWORK_ERROR', 'No response received');
       }
     },
   });
@@ -56,9 +91,9 @@ export function createApi(baseUrl = '', timeoutMs = 15000) {
         result.status,
         parsed.success ? parsed.data.error : 'HTTP_ERROR',
         parsed.success ? parsed.data.message : 'Request failed',
-        parsed.success
-          ? parsed.data.requestId
-          : result.headers.get('X-Request-Id') || undefined,
+        result.headers.get('X-Request-Id') ??
+          (parsed.success ? parsed.data.requestId : undefined),
+        parsed.success ? parsed.data.reasonCode : undefined,
       );
     }
     return result.body as Exclude<T['body'], { error: string }>;
@@ -96,11 +131,15 @@ export function createApi(baseUrl = '', timeoutMs = 15000) {
   };
 }
 export const api = createApi();
+
+export function safeRequestId(value: string | undefined) {
+  return value && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(value)
+    ? value
+    : undefined;
+}
+// Compact fallback for the optional recipes.
 export function errorMessage(error: unknown) {
-  return error instanceof ApiError
-    ? error.message +
-        (error.requestId ? ' · Request ID: ' + error.requestId : '')
-    : error instanceof Error
-      ? error.message
-      : 'Request failed';
+  const id =
+    error instanceof ApiError ? safeRequestId(error.requestId) : undefined;
+  return 'Request failed' + (id ? ' · Request ID: ' + id : '');
 }

@@ -1,3 +1,4 @@
+// prettier-ignore
 import type { HealthCheck, HealthStatus } from '@proj/api';
 import type { Logger } from '../../../scripts/lib/logging.mjs';
 export type Check = {

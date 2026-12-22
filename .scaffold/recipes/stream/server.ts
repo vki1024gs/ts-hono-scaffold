@@ -1,5 +1,6 @@
 import { streamSSE } from 'hono/streaming';
 import type { Hono } from 'hono';
+// prettier-ignore
 import { chatContract, ChatInput } from '@proj/api';
 import type { ChatEventValue } from '@proj/api';
 import type { Logger } from '../../../scripts/lib/logging.mjs';

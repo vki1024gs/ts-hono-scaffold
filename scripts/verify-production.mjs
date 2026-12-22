@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { freePorts } from './lib/generated.mjs';
+import { verificationEnvironment, freePorts } from './lib/generated.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temporary = mkdtempSync(path.join(tmpdir(), 'scaffold-production-'));
@@ -35,6 +35,7 @@ for (const relative of [
   'scripts/serve-app.mjs',
   'scripts/serve-static.mjs',
   'scripts/lib/config.mjs',
+  'scripts/lib/ports.mjs',
   'scripts/lib/logging.mjs',
 ])
   copy(relative);
@@ -56,6 +57,7 @@ if (existsSync(path.join(project, 'node_modules')))
 
 const child = spawn(process.execPath, ['scripts/run-app.mjs'], {
   cwd: project,
+  env: verificationEnvironment(),
   stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   windowsHide: true,
 });

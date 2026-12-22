@@ -1,3 +1,4 @@
+import { defaultApiPort, defaultWebPort } from './ports.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import os from 'node:os';
@@ -57,8 +58,8 @@ export function projectConfig(root, environment = process.env) {
     readFileSync(path.join(root, 'package.json'), 'utf8'),
   );
   const env = { ...readEnvFile(root), ...environment };
-  const apiPort = Number(env.PORT || 18080),
-    webPort = Number(env.VITE_PORT || 2711),
+  const apiPort = Number(env.PORT || defaultApiPort),
+    webPort = Number(env.VITE_PORT || defaultWebPort),
     apiHost = String(env.HOST || '127.0.0.1'),
     webHost = String(env.WEB_HOST || '127.0.0.1');
   const dataDir = resolveAppDataDir(root, rootPackage.name, env);

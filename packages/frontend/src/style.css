@@ -149,3 +149,31 @@ input:focus-visible {
     font-size: 2rem;
   }
 }
+
+header {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.diagnostics {
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+.diagnostics summary {
+  cursor: pointer;
+  color: #1b5945;
+  font-weight: 600;
+}
+.diagnostics pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  font-size: 0.875rem;
+}
+.diagnostics [role='status'] {
+  display: block;
+  margin-top: 8px;
+}
+.diagnostics details {
+  padding-left: 12px;
+  border-left: 2px solid #b4c5bb;
+}

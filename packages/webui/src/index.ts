@@ -1,3 +1,4 @@
+import { defaultApiPort } from '../../../scripts/lib/ports.mjs';
 import { serve } from '@hono/node-server';
 import { z } from '@proj/api';
 import { APP_VERSION } from '@proj/core';
@@ -5,7 +6,7 @@ import { createLogger } from '../../../scripts/lib/logging.mjs';
 import { createApp } from './app';
 const parsed = z
   .object({
-    PORT: z.coerce.number().int().min(1).max(65535).default(18080),
+    PORT: z.coerce.number().int().min(1).max(65535).default(defaultApiPort),
     HOST: z.string().default('127.0.0.1'),
     LOG_LEVEL: z
       .enum(['debug', 'info', 'warn', 'error', 'fatal'])

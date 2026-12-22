@@ -8,9 +8,12 @@ import {
   CreateItemBody,
   UpdateItemBody,
   ErrorResponse,
+  SystemReason,
+  FailureReason,
   StatusResponse,
   z,
 } from '@proj/api';
+// prettier-ignore
 import type { ServerInferResponses, HealthStatus } from '@proj/api';
 import { createMemoryItems } from '@proj/db';
 import type { ItemsRepository } from '@proj/db';
@@ -24,9 +27,10 @@ import { Health } from './health';
 import type { Check } from './health';
 export class AppError extends Error {
   constructor(
-    public status: 400 | 401 | 403 | 404 | 503,
+    public status: 400 | 401 | 403 | 404 | 500 | 503,
     public code: string,
     message: string,
+    public reasonCode?: FailureReason,
   ) {
     super(message);
   }
@@ -41,6 +45,7 @@ export function parseRequest<T extends z.ZodTypeAny>(
       400,
       'INVALID_REQUEST',
       'Request does not match the API contract',
+      'INVALID_INPUT',
     );
   return parsed.data;
 }
@@ -48,7 +53,12 @@ export async function requestJson(c: Context<AppEnv>): Promise<unknown> {
   try {
     return await c.req.json();
   } catch {
-    throw new AppError(400, 'INVALID_REQUEST', 'Malformed JSON request');
+    throw new AppError(
+      400,
+      'INVALID_REQUEST',
+      'Malformed JSON request',
+      'MALFORMED_JSON',
+    );
   }
 }
 export type AppOptions = {
@@ -66,7 +76,13 @@ export type AppOptions = {
   starting?: boolean;
   healthOptions?: { timeoutMs: number; cacheMs: number; now: () => number };
 };
-export type AppEnv = { Variables: { requestId: string; streaming?: boolean } };
+export type AppEnv = {
+  Variables: {
+    requestId: string;
+    streaming?: boolean;
+    failure?: { code: string; reasonCode?: FailureReason };
+  };
+};
 type Env = AppEnv;
 export function createApp(options: AppOptions = {}) {
   const identity = options.identity ?? {
@@ -124,60 +140,58 @@ export function createApp(options: AppOptions = {}) {
       await next();
     } finally {
       active--;
-      const route = c.req.routePath || 'unmatched';
+
+      const route = c.req.routePath;
+      const statusCode = c.res.status;
+      const durationMs = performance.now() - start;
+      const failed = statusCode >= 400;
       if (
         !c.get('streaming') &&
-        !['/status', '/health/live', '/health/ready'].includes(route)
-      )
+        (statusCode >= 500 ||
+          !['/status', '/health/live', '/health/ready'].includes(route))
+      ) {
         logger.log(
-          c.res.status >= 500
+          statusCode >= 500
             ? 'error'
-            : c.res.status === 401 ||
-                c.res.status === 403 ||
-                performance.now() - start >= 1000
+            : failed || durationMs >= 1000
               ? 'warn'
               : 'info',
-          'http.completed',
+          failed ? 'http.failed' : 'http.completed',
           {
             requestId,
             method: c.req.method,
-            route: route === '/*' || route === '*' ? 'unmatched' : route,
-            statusCode: c.res.status,
-            durationMs: performance.now() - start,
-            outcome: c.res.status >= 500 ? 'failed' : 'completed',
+            route:
+              !route || route === '/*' || route === '*' ? 'unmatched' : route,
+            statusCode,
+            durationMs,
+            outcome: failed ? 'failed' : 'completed',
+            ...c.get('failure'),
           },
         );
+      }
     }
   });
   app.onError((error, c) => {
     const known = error instanceof AppError;
-    const status = known ? error.status : 500;
-    if (status === 500)
-      logger.log('error', 'http.failed', {
-        requestId: c.get('requestId'),
-        error: { code: 'INTERNAL_ERROR' },
-      });
+    const code = known ? error.code : 'INTERNAL_ERROR';
+    const reasonCode = known
+      ? error.reasonCode
+      : SystemReason.safeParse('code' in error ? error.code : undefined).data;
+    c.set('failure', { code, reasonCode });
     return c.json(
       ErrorResponse.parse({
-        error: known ? error.code : 'INTERNAL_ERROR',
+        error: code,
+        reasonCode,
         message: known ? error.message : 'An unexpected error occurred',
         timestamp: new Date().toISOString(),
         requestId: c.get('requestId'),
       }),
-      status,
+      known ? error.status : 500,
     );
   });
-  app.notFound((c) =>
-    c.json(
-      {
-        error: 'NOT_FOUND',
-        message: 'Route not found',
-        timestamp: new Date().toISOString(),
-        requestId: c.get('requestId'),
-      },
-      404,
-    ),
-  );
+  app.notFound(() => {
+    throw new AppError(404, 'NOT_FOUND', 'Route not found');
+  });
   const probe = async (c: Context<Env>, details = false) => {
     const snapshot = await health.snapshot(),
       timestamp = new Date().toISOString();
@@ -251,7 +265,13 @@ export function createApp(options: AppOptions = {}) {
       .parse(raw);
     const schemas: Record<number, z.ZodTypeAny> = contract.items[key].responses;
     const parsed = schemas[result.status].safeParse(result.body);
-    if (!parsed.success) throw new Error('Response contract violation');
+    if (!parsed.success)
+      throw new AppError(
+        500,
+        'INTERNAL_ERROR',
+        'An unexpected error occurred',
+        'RESPONSE_SCHEMA',
+      );
     const body = parsed.data;
     return c.json(body, result.status as ContentfulStatusCode);
   }

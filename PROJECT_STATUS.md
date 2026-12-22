@@ -1,10 +1,10 @@
 # Project status
 
-Updated: 2026-09-22. Scaffold version: **0.3.1** (root package.json is authoritative).
+Scaffold version **0.4.0**. The root package manifest is authoritative.
 
 ## Delivery state
 
-Version 0.3.1 is committed and pushed to `vki1024gs/ts-hono-scaffold` on `main`. Completed PRDs have been retired; this file records verified repository and CI evidence without implying a tag, hosted release or deployment.
+The 0.4.0 changes cover correlated diagnostics, configuration isolation and generated application verification. The verification records below describe local checks. See the commit checks on GitHub for the corresponding CI results.
 
 | Requirement        | Implemented behavior / evidence                                                                                                                                                |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -22,7 +22,15 @@ Version 0.3.1 is committed and pushed to `vki1024gs/ts-hono-scaffold` on `main`.
 | Service management | Strict service manifest, foreground owner, managed lifecycle JSON, effective endpoints and a shared cross-process operation lock.                                              |
 | Logs               | Shared safe NDJSON events, bounded queue/files/retention, rotation/retry, failure visibility, bounded queries and dry-run archive cleanup.                                     |
 
-## Verification record
+## 0.4.0 local verification
+
+- Windows, Node 24 and pnpm 10.20.0. Verified the frozen base install, frontend and server failure paths, port swaps and ignored-file isolation.
+- Verified managed and foreground startup in a disposable generated project. Queried the managed log by the request ID of a real proxied 404 and checked for one matching failure.
+- Repeated verification on an initialized application with a longer package scope and checked that its identity marker was unchanged.
+- Verified UI, Query and stream examples separately with frozen reinstall. The optional UI library still carries a substantial bundle cost.
+- Chrome at 320 CSS pixels with simulated responses and a test clipboard verified title consistency, diagnostic copy, redaction, recovery and in-page history.
+
+## 0.3.1 verification history
 
 - `pnpm verify`: passed with formatting, lint, typecheck, 37 Node script tests, 33 workspace tests, frontend build, bundled API build, dependency-free production projection and repository policy.
 - Clean generated project: application-only `AGENTS.md`, initialization guide notice, retained `docs/scaffold` reference and recipes, frozen install, full verification, dependency-free production projection, managed start/smoke, actual proxy CRUD, deliberately mismatched build rejection, graceful stop, restart identity change, owned child-exit cleanup, foreground readiness and cross-platform graceful shutdown passed.
@@ -31,20 +39,6 @@ Version 0.3.1 is committed and pushed to `vki1024gs/ts-hono-scaffold` on `main`.
 - Default dependency installation was rebuilt with the frozen lockfile. Default production JS has no chunk above Vite's 500 kB warning threshold.
 - Existing default-port service was left untouched; runtime rehearsals used isolated ports.
 
-## Remaining external checks and limits
+## Limits
 
-- [GitHub Actions run 35562317727](https://github.com/vki1024gs/ts-hono-scaffold/actions/runs/35562317727) passed the 0.3.1 source, production-artifact and freshly generated-project gates on Ubuntu, Windows and macOS. Earlier Windows findings exposed and fixed package-manager setup ordering, path-separator assumptions and graceful shutdown behavior. No actual Docker image run is claimed.
-- Memory storage is intentionally nonpersistent. Managed runtime now uses built output and the repository-owned Node static server; SQLite, production authentication and other P2 work require separate scope.
-- UI recipe intentionally adds a large Ant Design chunk; its cost is isolated from the default base.
-- Generated-project and recipe verification now report the failed stage and remove temporary copies by default. A maintainer may explicitly retain one diagnostic run with `SCAFFOLD_KEEP_FAILED_VERIFY=1`; successful runs always clean up. No unrelated workspace cleanup was performed.
-
-## Knowledge closeout
-
-| Surface   | State                                                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Code      | changed-and-verified — 0.3.1 dependency, formatting, build and runtime corrections                                                         |
-| Runtime   | changed-and-verified — dependency-free projection and isolated generated lifecycle; owned services stopped                                 |
-| Docs      | changed-and-verified — README, deployment, operations and project status synchronized                                                      |
-| Rules     | verified-current — AGENTS.md matches package boundaries and release gates                                                                  |
-| Memory    | not-applicable — no external agent memory changes authorized or needed                                                                     |
-| Workspace | verified-current — repository policy and `verify:push` exclude local configuration, logs, data and uncommitted residue from release pushes |
+The example uses memory storage. Production authentication and persistent business data are application decisions. No container deployment was tested for this release. Earlier [0.3.1 CI results](https://github.com/vki1024gs/ts-hono-scaffold/actions/runs/35562317727) apply only to that revision.

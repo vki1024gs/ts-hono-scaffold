@@ -1,4 +1,4 @@
-# Health and log operations (0.3.1)
+# Health and log operations (0.4.0)
 
 These are local application diagnostics, not production hosting or audit guarantees. Built WebUI files are served by the repository-owned Node static server, which also proxies API and health paths; development still uses Vite. The first-party event schema is version 1. UTC timestamps support cross-process ordering; durations use a monotonic clock. Ordering between concurrent events is not a transaction guarantee.
 
@@ -26,7 +26,17 @@ Individual readiness checks time out at 500ms and share a cached/in-flight round
 
 Applications that enable durable settings perform compatibility loading before they report ready. Supported older documents are backed up and migrated sequentially; future, malformed, wrong-application, wrong-document, missing-step, or domain-invalid documents fail the required settings check without being replaced by defaults. Settings live under the application data root and backups under its backup directory when composed that way by the application. Import preview is read-only; import commit and restore preserve the previous document before validated atomic replacement. Runtime state and logs are not portable settings and follow their own retention rules.
 
-Ordinary HTTP completions are info; permission failures, slow requests and degradation are warn; 5xx are error; fatal exits stop the service. Exactly one completion event per ordinary request, with a separate safe internal error event if necessary. Stream recipes log completion at actual stream termination, with completed/cancelled/failed independent of the already-sent HTTP 200. No token logging. Successful health probes omit access events; repeated identical failures summarize at most once per 60s and recovery logs once.
+Each ordinary API request emits one access event. Successful requests emit `http.completed`. Responses with HTTP 4xx or 5xx emit `http.failed` at warn or error level respectively. A failure carries the request ID, route template, method, status, duration and known reason. Successful health probes omit access events. Stream handlers own their terminal event, since HTTP 200 can precede cancellation or failure.
+
+| Symptom                         | Next check                                                                                             |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| INVALID_INPUT or MALFORMED_JSON | Check the caller against the request schema. Keep the payload out of diagnostics.                      |
+| RESPONSE_SCHEMA                 | Inspect the handler and repository result for a mismatch with the declared response.                   |
+| EACCES, EPERM or ENOSPC         | Check the service account permissions or free space on the affected storage.                           |
+| INVALID_RESPONSE or HTTP_ERROR  | Compare the WebUI and API builds and inspect the proxy. Look up the request ID if the headers arrived. |
+| TIMEOUT or NETWORK_ERROR        | Check service status and connectivity. Confirm the current state before retrying a write.              |
+
+Use `pnpm app:logs --request-id REQUEST_ID` for a managed service. A missing result can also mean a different data root, log filtering, rotation or an unflushed event. Unknown exceptions keep their raw message and stack out of both the UI report and structured log. Only pass public, fixed messages to AppError.
 
 ## Illustrative payloads (not execution evidence)
 
@@ -69,7 +79,7 @@ One complete NDJSON event:
   "message": "HTTP request completed",
   "pid": 123,
   "instanceId": "example-instance",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "revision": "example-source",
   "requestId": "example-id",
   "method": "GET",

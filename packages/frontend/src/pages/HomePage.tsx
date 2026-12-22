@@ -1,31 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Item } from '@proj/api';
-import { api, errorMessage } from '../api';
+import { api } from '../api';
+import { reportFailure } from '../diagnostics';
+import type { Operation, FailureReport } from '../diagnostics';
+import { DiagnosticDetails, FailureNotice } from '../FailureNotice';
 export function HomePage() {
   const [items, setItems] = useState<Item[]>([]),
     [loading, setLoading] = useState(true),
-    [error, setError] = useState(''),
+    [error, setError] = useState<FailureReport>(),
+    [recent, setRecent] = useState<FailureReport[]>([]),
     [busy, setBusy] = useState(false),
     [name, setName] = useState(''),
     [editing, setEditing] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null),
     locked = useRef(false),
     mounted = useRef(true);
+  const report = useCallback((operation: Operation, cause: unknown) => {
+    const failure = reportFailure(operation, cause);
+    setError(failure);
+    setRecent((previous) => [failure, ...previous].slice(0, 5));
+  }, []);
   const load = useCallback(async () => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setLoading(true);
-    setError('');
+    setError(undefined);
     try {
       const data = await api.items.list({ limit: 100 }, controller.signal);
       if (!controller.signal.aborted) setItems(data.items);
     } catch (e) {
-      if (!controller.signal.aborted) setError(errorMessage(e));
+      if (!controller.signal.aborted) report('list', e);
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, []);
+  }, [report]);
   useEffect(() => {
     mounted.current = true;
     void load();
@@ -34,11 +43,16 @@ export function HomePage() {
       request.current?.abort();
     };
   }, [load]);
-  async function mutate(action: () => Promise<unknown>) {
+  async function mutate(
+    operation: 'create' | 'update' | 'delete',
+    action: () => Promise<unknown>,
+  ) {
     if (locked.current) return;
+    request.current?.abort();
+    setLoading(false);
     locked.current = true;
     setBusy(true);
-    setError('');
+    setError(undefined);
     try {
       await action();
       if (!mounted.current) return;
@@ -46,7 +60,7 @@ export function HomePage() {
       setEditing(null);
       await load();
     } catch (e) {
-      if (mounted.current) setError(errorMessage(e));
+      if (mounted.current) report(operation, e);
     } finally {
       locked.current = false;
       if (mounted.current) setBusy(false);
@@ -63,7 +77,7 @@ export function HomePage() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void mutate(() =>
+          void mutate(editing ? 'update' : 'create', () =>
             editing ? api.items.update(editing, name) : api.items.create(name),
           );
         }}
@@ -95,17 +109,18 @@ export function HomePage() {
           )}
         </div>
       </form>
-      {error && (
-        <div role="alert">
-          <p>{error}</p>
-          <button onClick={() => void load()} disabled={busy}>
-            Retry loading
-          </button>
-        </div>
+      {error && <FailureNotice report={error} onRefresh={() => void load()} />}
+      {!error && recent.length > 0 && (
+        <details className="diagnostics">
+          <summary>Recent errors ({recent.length})</summary>
+          {recent.map((failure, index) => (
+            <DiagnosticDetails key={failure.text + index} report={failure} />
+          ))}
+        </details>
       )}
       {loading ? (
         <p role="status">Loading items…</p>
-      ) : items.length === 0 ? (
+      ) : error && items.length === 0 ? null : items.length === 0 ? (
         <p className="empty">No items yet. Add your first item above.</p>
       ) : (
         <ul className="items">
@@ -126,7 +141,9 @@ export function HomePage() {
                 </button>
                 <button
                   disabled={busy}
-                  onClick={() => void mutate(() => api.items.delete(item.id))}
+                  onClick={() =>
+                    void mutate('delete', () => api.items.delete(item.id))
+                  }
                   aria-label={'Delete ' + item.name}
                 >
                   Delete

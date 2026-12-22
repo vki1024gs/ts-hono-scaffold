@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { finalizeVerificationCopy } from './lib/generated.mjs';
+import {
+  copyProject,
+  finalizeVerificationCopy,
+  verificationEnvironment,
+} from './lib/generated.mjs';
 
 const fixture = () => {
   const temporary = mkdtempSync(path.join(tmpdir(), 'scaffold-cleanup-test-'));
@@ -59,4 +64,44 @@ test('successful generated verification always removes its copy', () => {
   });
   assert.deepEqual(result, { cleaned: true, retained: false });
   assert.equal(existsSync(copy.temporary), false);
+});
+
+test('verification children cannot inherit live ports, data or public app config', () => {
+  const parent = {
+    Path: 'tools',
+    APP_DATA_DIR: 'live-data',
+    Port: '6000',
+    VITE_PORT: '6001',
+    VITE_APP_TITLE: 'private',
+    HOST: 'localhost',
+    WEB_HOST: 'localhost',
+    LOG_LEVEL: 'error',
+    AUTH_MODE: 'dev',
+  };
+  assert.deepEqual(verificationEnvironment(parent), { Path: 'tools' });
+  assert.equal(parent.APP_DATA_DIR, 'live-data');
+});
+
+test('generated copies keep application files and exclude ignored private data', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'scaffold-input-'));
+  let copy;
+  try {
+    execFileSync('git', ['init', '-b', 'main'], { cwd: root, stdio: 'ignore' });
+    for (const file of [
+      '.env.local',
+      'private.data',
+      '.env.example',
+      'index.ts',
+    ])
+      writeFileSync(path.join(root, file), 'fixture');
+    writeFileSync(path.join(root, '.gitignore'), 'private.data\n');
+    copy = copyProject(root);
+    for (const file of ['.env.local', 'private.data'])
+      assert.equal(existsSync(path.join(copy.project, file)), false);
+    for (const file of ['.env.example', 'index.ts'])
+      assert.equal(existsSync(path.join(copy.project, file)), true);
+  } finally {
+    if (copy) finalizeVerificationCopy({ ...copy, completed: true });
+    rmSync(root, { recursive: true, force: true });
+  }
 });

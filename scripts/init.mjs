@@ -7,6 +7,11 @@ import { fileURLToPath } from 'node:url';
 import * as readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 
+// Only these template identities change length when the checkout is initialized.
+// prettier-ignore
+const templateName = 'my-project';
+// prettier-ignore
+const templateScope = '@proj';
 const root = process.cwd();
 const markerFile = path.join(root, '.scaffold', 'project.json');
 const allowedRootFiles = [
@@ -59,16 +64,14 @@ const slugify = (value) =>
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'my-project';
+    .replace(/^-+|-+$/g, '') || templateName;
 const normalizeScope = (value) => {
-  const raw = value.trim() || '@proj';
+  const raw = value.trim() || templateScope;
   return raw.startsWith('@') ? raw : `@${raw}`;
 };
 const validScope = (value) => /^@[a-z0-9][a-z0-9-]*$/.test(value);
 const validPort = (value) =>
-  Number.isInteger(Number(value)) &&
-  Number(value) >= 1 &&
-  Number(value) <= 65535;
+  /^[1-9]\d{0,4}$/.test(value) && Number(value) >= 1 && Number(value) <= 65535;
 
 const generatedAgentRules = ({
   name,
@@ -99,6 +102,7 @@ This is the ${name} application. Treat the repository as a product codebase and 
 
 - Change public API schemas in \`packages/api\` first, then update \`packages/webui\`, the centralized client in \`packages/frontend/src/api\`, UI code and tests together.
 - Keep domain logic and durable settings codecs in \`packages/core\`; keep filesystem adapters in \`packages/db\`; extend the existing \`createApp(options)\` composition boundary rather than adding a service locator or plugin loader.
+- Keep diagnostic exports limited to public codes, route templates and request IDs. Preserve user input on failures and verify uncertain writes before retrying.
 - Frontend components do not call \`fetch\` directly.
 - Never kill a process because it owns a configured port. Managed lifecycle commands may stop only the recorded project-owned process tree.
 - Use one lifecycle owner. Do not run \`app:start\` inside Docker or another service manager that already owns \`app:run\`.
@@ -187,7 +191,7 @@ async function main() {
   };
   try {
     const name = slugify(
-      await value('name', 'Project name', current?.name || 'my-project'),
+      await value('name', 'Project name', current?.name || templateName),
     );
     const packageScope = normalizeScope(
       await value(
@@ -246,77 +250,110 @@ async function main() {
       }
     }
 
-    const files = [
-      ...allowedRootFiles.map((relative) => path.join(root, relative)),
-      ...(
-        await Promise.all(
-          allowedDirectories.map((relative) =>
-            collectFiles(path.join(root, relative)),
-          ),
-        )
-      ).flat(),
+    const portFiles = [
+      '.env.example',
+      'AGENTS.md',
+      'package.json',
+      'scripts/lib/ports.mjs',
     ];
-    const missing = allowedRootFiles.filter(
-      (relative) => !existsSync(path.join(root, relative)),
-    );
+    const files = current
+      ? portFiles.map((relative) => path.join(root, relative))
+      : [
+          ...allowedRootFiles.map((relative) => path.join(root, relative)),
+          ...(
+            await Promise.all(
+              allowedDirectories.map((relative) =>
+                collectFiles(path.join(root, relative)),
+              ),
+            )
+          ).flat(),
+        ];
+    const missing = (
+      current ? ['.env.example', 'package.json'] : allowedRootFiles
+    ).filter((relative) => !existsSync(path.join(root, relative)));
     if (missing.length)
       throw new Error(`Template is incomplete; missing: ${missing.join(', ')}`);
     const old = current || {
-      name: 'my-project',
-      packageScope: '@proj',
+      name: templateName,
+      packageScope: templateScope,
       backendPort: '18080',
       frontendPort: '2711',
     };
-    const replacements = [
-      [`${old.packageScope} Frontend`, name],
-      [`${old.packageScope} CLI`, `${name} CLI`],
-      [old.packageScope, packageScope],
-      [old.name, name],
-    ].filter(([from, to]) => from !== to);
+    const replacements = current
+      ? []
+      : [
+          [`${old.packageScope} Frontend`, name],
+          [`${old.packageScope} CLI`, `${name} CLI`],
+          [old.packageScope, packageScope],
+          [old.name, name],
+        ].filter(([from, to]) => from !== to);
+    const updateEnvPorts = (text) => {
+      for (const [key, value] of [
+        ['PORT', backendPort],
+        ['VITE_PORT', frontendPort],
+      ]) {
+        const pattern = new RegExp(
+          '^(\\s*(?:export[ \\t]+)?' + key + '[ \\t]*=[ \\t]*)[^\\r\\n#]*',
+          'gm',
+        );
+        text = pattern.test(text)
+          ? text.replace(pattern, (_, prefix) => prefix + value)
+          : text + '\n' + key + '=' + value + '\n';
+      }
+      return text;
+    };
     const changes = new Map();
     for (const file of new Set(files)) {
       if (!existsSync(file)) continue;
-      let content = await fs.readFile(file, 'utf8');
+      const original = await fs.readFile(file, 'utf8');
+      let content = original;
       for (const [from, to] of replacements)
         content = content.split(from).join(to);
-      if (String(old.backendPort) !== backendPort) {
+      const relative = path.relative(root, file).split(path.sep).join('/');
+      // Match the two roles independently, even when swapping ports.
+      if (relative === '.env.example') content = updateEnvPorts(content);
+      if (relative === 'scripts/lib/ports.mjs')
         content = content.replace(
-          new RegExp(`\\b${old.backendPort}\\b`, 'g'),
-          backendPort,
+          /^(export const (defaultApiPort|defaultWebPort) = )\d+;/gm,
+          (_, prefix, key) =>
+            prefix +
+            (key === 'defaultApiPort' ? backendPort : frontendPort) +
+            ';',
         );
-      }
-      if (String(old.frontendPort) !== frontendPort) {
+      if (relative === 'AGENTS.md' && current)
         content = content.replace(
-          new RegExp(`\\b${old.frontendPort}\\b`, 'g'),
-          frontendPort,
+          /^(- Default (API|WebUI): .+?127\.0\.0\.1:)\d+/gm,
+          (_, prefix, role) =>
+            prefix + (role === 'API' ? backendPort : frontendPort),
         );
-      }
+      if (!current && relative === 'README.md')
+        content = content.replace(
+          /(127\.0\.0\.1:|--(?:back|front)end-port )(\d+)\b/g,
+          (match, prefix, value) =>
+            value === old.backendPort
+              ? prefix + backendPort
+              : value === old.frontendPort
+                ? prefix + frontendPort
+                : match,
+        );
       if (file === path.join(root, 'package.json')) {
         const manifest = JSON.parse(content);
         manifest.name = `${packageScope}/workspace`;
         manifest.description = description;
         content = `${JSON.stringify(manifest, null, 2)}\n`;
       }
-      changes.set(file, content);
+      if (!current || content !== original) changes.set(file, content);
     }
-    const example = changes.get(path.join(root, '.env.example'));
+    const example =
+      changes.get(path.join(root, '.env.example')) ??
+      (await fs.readFile(path.join(root, '.env.example'), 'utf8'));
     const envPath = path.join(root, '.env');
     if (!existsSync(envPath)) changes.set(envPath, example);
-    else if (current) {
-      let local = await fs.readFile(envPath, 'utf8');
-      for (const [key, value] of [
-        ['PORT', backendPort],
-        ['VITE_PORT', frontendPort],
-      ]) {
-        const pattern = new RegExp('^' + key + '=.*$', 'm');
-        local = pattern.test(local)
-          ? local.replace(pattern, key + '=' + value)
-          : local + '\n' + key + '=' + value + '\n';
-      }
-      changes.set(envPath, local);
-    }
+    else if (current)
+      changes.set(envPath, updateEnvPorts(await fs.readFile(envPath, 'utf8')));
     const rootPackage = JSON.parse(
-      changes.get(path.join(root, 'package.json')),
+      changes.get(path.join(root, 'package.json')) ??
+        (await fs.readFile(path.join(root, 'package.json'), 'utf8')),
     );
     changes.set(
       markerFile,
